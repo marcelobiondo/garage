@@ -23,6 +23,7 @@ function App(){
  const [data,setData]=useState<Data>(empty),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [photoLoading,setPhotoLoading]=useState(false);
  const scroller=useRef<HTMLElement>(null);
+ const [atTop,setAtTop]=useState(true);
  const [tab,setTab]=useState<Tab>('home'),[selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('vehicle')||localStorage.getItem('garage-vehicle')||''),[form,setForm]=useState<Form|null>(null),[checkId,setCheckId]=useState(''),[theme,setTheme]=useState(localStorage.getItem('garage-theme')==='g10'?'g10':'g100');
  const refresh=async()=>{const result=await api<Data>('bootstrap');setData(result);setSelected(prev=>result.vehicles.some(v=>v.id===prev)?prev:result.vehicles[0]?.id||'');return result};
  useEffect(()=>{refresh().catch(e=>setError(e.message)).finally(()=>setLoading(false));const handler=()=>{if(document.visibilityState==='visible')void refresh().catch(()=>{})};document.addEventListener('visibilitychange',handler);return()=>document.removeEventListener('visibilitychange',handler)},[]);
@@ -34,7 +35,7 @@ function App(){
  const plans=data.plans.filter(p=>p.vehicle_id===selected),services=data.services.filter(s=>s.vehicle_id===selected),checks=data.checklists.filter(c=>c.vehicle_id===selected),check=checks.find(c=>c.id===checkId);
  const priorities=plans.map(p=>({p,d:due(p,services,reading)})).sort((a,b)=>['due','soon','unknown','ok'].indexOf(a.d.status)-['due','soon','unknown','ok'].indexOf(b.d.status));
  const attention=priorities.filter(p=>p.d.status==='due'||p.d.status==='soon');
- useEffect(()=>{scroller.current?.scrollTo(0,0)},[tab,form,checkId]);
+ useEffect(()=>{scroller.current?.scrollTo(0,0);setAtTop(true)},[tab,form,checkId]);
  const go=(next:Tab)=>{setTab(next);setForm(null);setCheckId('');setError('');scroller.current?.scrollTo(0,0)};
  const open=(next:Form)=>{setForm(next);setError('');setPhotoLoading(false);scroller.current?.scrollTo(0,0)};
  const mutate=async(path:string,method:string,body?:unknown,onSuccess?: (value:{id?:string})=>void)=>{
@@ -57,8 +58,14 @@ function App(){
  const updateCheck=(c:Checklist,items:CheckItem[],finished=false)=>void mutate('checklists/'+c.id,'PATCH',{vehicle_id:selected,name:c.name,date:c.date,items,finished});
  const planCard=({p,d}:typeof priorities[number])=><article className="plan-row" key={p.id}><div className={'plan-icon '+d.status}><Tools size={20}/></div><div className="grow"><div className="plan-title">{p.name}</div><span className={'status '+d.status}>{statusLabel[d.status]}</span><div className="subtle">{d.nextDate?formatDate(d.nextDate):'Sem data'}{d.nextKm!==null?' · '+fmtKm(d.nextKm):''}</div></div><div className="plan-actions"><button className="icon-btn" aria-label={'Editar '+p.name} onClick={()=>open({kind:'plan',value:p})}><Edit size={20}/></button><button className="icon-btn" aria-label={'Registrar '+p.name} onClick={()=>open({kind:'service',plan:p})}><Checkmark size={24}/></button></div></article>;
  const vehicleSelect=vehicle&&data.vehicles.length>1?<select aria-label="Selecionar veículo" value={selected} onChange={e=>{setSelected(e.target.value);setCheckId('')}}>{data.vehicles.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select>:null;
- return <><header className="topbar"><div className="topbar-content"><button className="brand" onClick={()=>go('home')} aria-label="Garage, início"><img src="/icon-192.png" alt=""/><strong>garage<span>.</span></strong></button><button className="icon-btn settings" aria-label="Preferências" onClick={()=>open({kind:'preferences'})}><Settings size={24}/></button></div></header>
- <main className="main" ref={scroller}>
+ const showHomeCover=tab==='home'&&!form&&!loading&&!!data.user.email;
+ const coverSrc=vehicle?vehiclePhotoUrl(vehicle)||'/garage-cover.jpg':'/garage-cover.jpg';
+ return <><header className={'topbar'+(showHomeCover?' topbar--home':'')+(showHomeCover&&atTop?' topbar--over-hero':'')}><div className="topbar-content"><button className="brand" onClick={()=>go('home')} aria-label="Garage, início"><img src="/icon-192.png" alt=""/><strong>garage<span>.</span></strong></button><button className="icon-btn settings" aria-label="Preferências" onClick={()=>open({kind:'preferences'})}><Settings size={24}/></button></div></header>
+ <main className={'main'+(showHomeCover?' home-main':'')} ref={scroller} onScroll={e=>setAtTop(e.currentTarget.scrollTop<=2)}>
+ {showHomeCover&&<section className="home-cover" aria-label="Saudação e foto do veículo">
+  <div className="home-cover-media" aria-hidden="true"><img key={coverSrc} className="home-cover-photo" src={coverSrc} alt="" onError={e=>{if(!e.currentTarget.src.endsWith('/garage-cover.jpg'))e.currentTarget.src='/garage-cover.jpg'}}/></div>
+  <div className="home-cover-inner"><p className="home-cover-greeting">Olá, {data.user.displayName.split(' ')[0]}!</p><h1>Seu carro, bem cuidado.</h1><p className="home-cover-caption">{vehicle?vehicle.name+' · '+vehicle.make+' '+vehicle.model:'Tudo sobre a manutenção do seu veículo em um só lugar.'}</p></div>
+ </section>}
  {error&&<div className="error" role="alert">{error} <button onClick={()=>{setError('');if(!data.user.email){setLoading(true);refresh().catch(e=>setError(e.message)).finally(()=>setLoading(false))}}}>Tentar novamente</button></div>}
  {loading?<p className="loading">Carregando sua garagem…</p>:!data.user.email?<Blank title="Não foi possível carregar" description="Confira sua conexão ou entre novamente." action={<Button onClick={()=>location.reload()}>Recarregar</Button>}/>:form?<div className="formpage">
  <button className="back" onClick={()=>{setError('');setForm(null)}}><ArrowLeft size={20}/> Voltar</button>
@@ -74,8 +81,7 @@ function App(){
  {form.kind==='plan'&&form.value&&<Button kind="danger--tertiary" renderIcon={TrashCan} onClick={()=>remove('plans',form.value!.id)} disabled={busy}>Excluir programação</Button>}
  {form.kind==='service'&&form.value&&<Button kind="danger--tertiary" renderIcon={TrashCan} onClick={()=>remove('services',form.value!.id)} disabled={busy}>Excluir serviço</Button>}
  </form></>}
- </div>:!vehicle?<><div className="hero"><div><p>Olá, {data.user.displayName.split(' ')[0]}!</p><h1>Seu carro, bem cuidado.</h1><p>Tudo sobre a manutenção do seu veículo em um só lugar.</p></div></div><Section title="Minha garagem"><Blank title="Vamos adicionar seu primeiro carro?" description="Cadastre um veículo e comece a acompanhar as manutenções." action={<Button renderIcon={Add} onClick={()=>open({kind:'vehicle'})}>Adicionar veículo</Button>}/></Section></>:tab==='home'?<>
- <div className={'hero'+(vehiclePhotoUrl(vehicle)?' has-vehicle-photo':'')}>{vehiclePhotoUrl(vehicle)&&<img className="hero-vehicle-photo" src={vehiclePhotoUrl(vehicle)} alt=""/>}<div><p>Olá, {data.user.displayName.split(' ')[0]}!</p><h1>Seu carro, bem cuidado.</h1><p>{vehicle.name} · {vehicle.make} {vehicle.model}</p></div></div>
+ </div>:!vehicle?<>{!showHomeCover&&<div className="hero"><div><p>Olá, {data.user.displayName.split(' ')[0]}!</p><h1>Seu carro, bem cuidado.</h1><p>Tudo sobre a manutenção do seu veículo em um só lugar.</p></div></div>}<Section title="Minha garagem"><Blank title="Vamos adicionar seu primeiro carro?" description="Cadastre um veículo e comece a acompanhar as manutenções." action={<Button renderIcon={Add} onClick={()=>open({kind:'vehicle'})}>Adicionar veículo</Button>}/></Section></>:tab==='home'?<>
  <div className="vehicle-heading"><div><p className="eyebrow">Seu veículo</p><h2>{vehicle.name}</h2></div>{vehicleSelect}<button className="icon-btn" aria-label="Editar veículo" onClick={()=>open({kind:'vehicle',value:vehicle})}><Edit size={20}/></button></div>
  <div className="metrics"><div className="metric"><Dashboard size={24}/><span>Quilometragem atual</span><strong>{reading?fmtKm(reading.km):'—'}</strong><small>{reading?'Atualizada em '+formatDate(reading.date):'Sem leitura'}</small><button className="text-btn" onClick={()=>open({kind:'reading'})}>Atualizar km <ArrowRight size={16}/></button></div><div className="metric"><Tools size={24}/><span>Manutenções a acompanhar</span><strong className={attention.length?'accent':''}>{attention.length}</strong><small>{plans.length} programadas</small><button className="text-btn" onClick={()=>go('plans')}>Ver plano <ArrowRight size={16}/></button></div></div>
  {projected&&reading&&projected.km>reading.km&&<div className="estimate">Estimativa de rodagem: {fmtKm(projected.km)} hoje. Atualize com a leitura real do hodômetro.</div>}

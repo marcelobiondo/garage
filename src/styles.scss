@@ -45,8 +45,35 @@ html,body{height:100%;height:var(--garage-standalone-height,100%);min-height:0;o
 .photo-actions{display:flex;gap:8px;flex-wrap:wrap}
 .photo-actions .cds--btn{flex:1 1 145px;width:auto}
 .photo-error{color:var(--cds-support-error);font-size:14px}
-.hero.has-vehicle-photo{position:relative;isolation:isolate;background:var(--accent-bg)}
-.hero.has-vehicle-photo:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#111e,#1119 52%,#0003);z-index:-1}
-.hero-vehicle-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:-2}
 .car-thumbnail{width:72px;height:58px;overflow:hidden}
 .car-thumbnail img{width:100%;height:100%;object-fit:cover}
+
+// Home cover follows Workout's photo-led header, but stays inside the
+// Garage viewport shell. Only the main element scrolls; navigation does not.
+:root,html[data-theme=g100]{--garage-hero-bg-rgb:22 22 22}
+html[data-theme=g10]{--garage-hero-bg-rgb:244 244 244}
+#root{position:relative}
+.topbar{transition:background-color 140ms ease,border-color 140ms ease}
+.topbar--home{position:absolute;inset:0 0 auto;z-index:10}
+.topbar--over-hero{background:transparent;border-bottom-color:transparent}
+.topbar--over-hero .brand,.topbar--over-hero .settings{color:#fff}
+.topbar--over-hero .brand span{color:#ffb86b}
+.topbar--over-hero .settings:hover{background:rgb(0 0 0 / .28)}
+.main.home-main{--home-gutter:20px;max-width:none;padding:0 0 24px;scroll-padding-top:calc(69px + env(safe-area-inset-top,0px))}
+.home-main > :not(.home-cover){width:calc(100% - 2 * var(--home-gutter));max-width:calc(960px - 2 * var(--home-gutter));margin-inline:auto}
+.home-cover{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;min-height:calc(348px + env(safe-area-inset-top,0px));padding-top:calc(69px + env(safe-area-inset-top,0px));background:var(--bg);overflow:hidden}
+.home-cover-media{position:absolute;inset:0 0 auto;height:clamp(280px,78vw,390px);z-index:-1;overflow:hidden}
+.home-cover-photo{display:block;width:100%;height:100%;object-fit:cover;object-position:center 44%}
+.home-cover-media::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgb(0 0 0 / .72),rgb(0 0 0 / .38) 68px,transparent 150px),linear-gradient(to bottom,transparent 38%,rgb(var(--garage-hero-bg-rgb) / .38) 65%,rgb(var(--garage-hero-bg-rgb) / .9) 88%,var(--bg) 100%)}
+.home-cover-inner{width:100%;max-width:960px;margin:0 auto;padding:16px var(--home-gutter) 4px;display:flex;flex-direction:column;gap:12px}
+.home-cover-greeting,.home-cover-caption{font-size:15px;color:var(--muted);overflow-wrap:anywhere}
+.home-cover h1{font-weight:400;font-size:clamp(28px,6vw,42px);line-height:1.16;overflow-wrap:anywhere}
+@media(max-width:430px){.main.home-main{--home-gutter:16px}}
+@media(min-width:740px){
+ .main.home-main{--home-gutter:24px}
+ .home-cover{min-height:calc(380px + env(safe-area-inset-top,0px))}
+ .home-cover-media{height:100%}
+ .home-cover-inner{padding-bottom:8px}
+}
+@media(min-width:1056px){.home-cover{min-height:410px}}
+@media(prefers-reduced-motion:reduce){.topbar{transition:none}}
