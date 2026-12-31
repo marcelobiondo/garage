@@ -1,3 +1,4 @@
+import {MAX_PHOTO_BYTES,MAX_PHOTO_REQUEST,photoPrefix} from '../src/vehicle-photo.ts';
 import {handlePush} from './push.ts';
 import {today,tripItems,type Data,type Identity,type Vehicle,type Reading,type Plan,type Service,type Checklist,type CheckItem} from '../src/model.ts';
 export interface Statement {bind(...args:unknown[]):Statement;first<T=Record<string,unknown>>():Promise<T|null>;all<T=Record<string,unknown>>():Promise<{results:T[]}>;run():Promise<{meta:{changes?:number}}>}
@@ -13,11 +14,23 @@ const num=(v:unknown,label:string,min=0,max=99999999)=>typeof v==='number'&&Numb
 const optionalNum=(v:unknown,label:string,min=0,max=99999999)=>v===null||v===undefined||v===''?null:num(v,label,min,max);
 function date(v:unknown,future=false){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v||(!future&&v>today()))return fail(400,'Informe uma data válida.');return v}
 const optionalDate=(v:unknown)=>v===null||v===undefined||v===''?null:date(v);
-async function body(req:Request):Promise<Record<string,unknown>>{
+async function body(req:Request,maxBytes=65536):Promise<Record<string,unknown>>{
  if(!req.headers.get('content-type')?.includes('application/json'))return fail(415,'Formato inválido.');
  const reader=req.body?.getReader();if(!reader)return fail(400,'Dados ausentes.');const decoder=new TextDecoder();let text='',size=0;
- while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();return fail(413,'Dados muito grandes.')}text+=decoder.decode(value,{stream:true})}
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();return fail(413,'Dados muito grandes.')}text+=decoder.decode(value,{stream:true})}
  try{const v=JSON.parse(text+decoder.decode());if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v}catch{return fail(400,'Dados inválidos.')}
+}
+// Only accept bounded JPEG data, never arbitrary URLs, SVG, or HTML.
+function photoData(value:unknown):string|null{
+ if(value===null)return null;
+ if(typeof value!=='string'||!value.startsWith(photoPrefix))return fail(400,'Formato de foto inválido.');
+ const base64=value.slice(photoPrefix.length);
+ if(base64.length>Math.ceil(MAX_PHOTO_BYTES/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))return fail(400,'Foto inválida ou muito grande.');
+ try{
+  const bytes=atob(base64);
+  if(bytes.length<4||bytes.length>MAX_PHOTO_BYTES||bytes.charCodeAt(0)!==255||bytes.charCodeAt(1)!==216||bytes.charCodeAt(bytes.length-2)!==255||bytes.charCodeAt(bytes.length-1)!==217)throw Error();
+  return base64;
+ }catch{return fail(400,'Foto inválida ou muito grande.')}
 }
 export async function handleApi(req:Request,env:Env,user:Identity):Promise<Response>{
  const who=user.email,db=env.DB,url=new URL(req.url),method=req.method;
@@ -31,7 +44,7 @@ export async function handleApi(req:Request,env:Env,user:Identity):Promise<Respo
   if(url.pathname.startsWith('/api/push/'))return await handlePush(req,db,who,{title:'Garage',origin:'https://garage.marcelobiondo.com.br'},body);
   if(url.pathname==='/api/bootstrap'&&method==='GET'){
    const [vehicles,readings,plans,services,checklists]=await Promise.all([
-    q('SELECT id,name,make,model,year,plate,created_at FROM vehicles WHERE owner=? ORDER BY created_at',who).all<Vehicle>(),
+    q('SELECT v.id,v.name,v.make,v.model,v.year,v.plate,v.created_at,p.revision AS photo_revision FROM vehicles v LEFT JOIN vehicle_photos p ON p.vehicle_id=v.id WHERE v.owner=? ORDER BY v.created_at',who).all<Vehicle>(),
     q('SELECT * FROM readings WHERE '+scope+' ORDER BY date DESC,km DESC',who).all<Reading>(),
     q('SELECT * FROM plans WHERE '+scope+' ORDER BY name',who).all<Plan>(),
     q('SELECT * FROM services WHERE '+scope+' ORDER BY date DESC,id DESC',who).all<Service>(),
@@ -39,18 +52,30 @@ export async function handleApi(req:Request,env:Env,user:Identity):Promise<Respo
    ]);
    return json({user,vehicles:vehicles.results,readings:readings.results,plans:plans.results,services:services.results,checklists:checklists.results.map(c=>({...c,items:JSON.parse(c.items)}))} satisfies Data);
   }
-  const [,kind,id]=url.pathname.split('/').filter(Boolean);
+  const [,kind,id,resource,...extra]=url.pathname.split('/').filter(Boolean);
+  if(kind==='vehicles'&&id&&resource==='photo'&&!extra.length&&method==='GET'){
+   const photo=await q('SELECT p.jpeg_base64 FROM vehicle_photos p JOIN vehicles v ON v.id=p.vehicle_id WHERE v.id=? AND v.owner=?',id,who).first<{jpeg_base64:string}>();
+   if(!photo)return reject(404,'Foto não encontrada.');
+   return new Response(Uint8Array.from(atob(photo.jpeg_base64),c=>c.charCodeAt(0)),{headers:{'content-type':'image/jpeg','cache-control':'private, no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'}});
+  }
+  if(resource||extra.length)return reject(404,'Não encontrado.');
   if(!['vehicles','readings','plans','services','checklists'].includes(kind))return reject(404,'Não encontrado.');
   // Table name comes exclusively from the fixed allow-list above.
   if(method==='DELETE'&&id&&['plans','services','checklists'].includes(kind))return await changed(q('DELETE FROM '+kind+' WHERE id=? AND '+scope,id,who));
   if(method!=='POST'&&method!=='PATCH')return reject(404,'Não encontrado.');
   if((method==='POST'&&id)||(method==='PATCH'&&!id))return reject(404,'Não encontrado.');
-  const v=await body(req),key=id||crypto.randomUUID(),now=new Date().toISOString();
+  const v=await body(req,kind==='vehicles'?MAX_PHOTO_REQUEST:65536),key=id||crypto.randomUUID(),now=new Date().toISOString();
   if(kind==='vehicles'){
    const name=str(v.name,'o nome'),make=str(v.make,'a marca'),model=str(v.model,'o modelo'),year=optionalNum(v.year,'ano',1900,2100),plate=opt(v.plate,15);
-   if(method==='PATCH')return await changed(q('UPDATE vehicles SET name=?,make=?,model=?,year=?,plate=? WHERE id=? AND owner=?',name,make,model,year,plate,id,who));
+   const photo=v.photo===undefined?undefined:photoData(v.photo);
+   const imageStatements=photo===undefined?[]:photo===null?[q('DELETE FROM vehicle_photos WHERE vehicle_id=? AND vehicle_id IN (SELECT id FROM vehicles WHERE owner=?)',key,who)]:[q('INSERT INTO vehicle_photos(vehicle_id,jpeg_base64,revision) SELECT id,?,? FROM vehicles WHERE id=? AND owner=? ON CONFLICT(vehicle_id) DO UPDATE SET jpeg_base64=excluded.jpeg_base64,revision=excluded.revision',photo,crypto.randomUUID(),key,who)];
+   if(method==='PATCH'){
+    await vehicle(id);
+    await db.batch([q('UPDATE vehicles SET name=?,make=?,model=?,year=?,plate=? WHERE id=? AND owner=?',name,make,model,year,plate,id,who),...imageStatements]);
+    return json({ok:true});
+   }
    const km=num(v.km,'quilometragem',0,9999999);
-   await db.batch([q('INSERT INTO vehicles VALUES(?,?,?,?,?,?,?,?)',key,who,name,make,model,year,plate,now),q('INSERT INTO readings VALUES(?,?,?,?,?)',crypto.randomUUID(),key,today(),km,now)]);
+   await db.batch([q('INSERT INTO vehicles VALUES(?,?,?,?,?,?,?,?)',key,who,name,make,model,year,plate,now),q('INSERT INTO readings VALUES(?,?,?,?,?)',crypto.randomUUID(),key,today(),km,now),...imageStatements]);
    return json({id:key},201);
   }
   const vehicleId=str(v.vehicle_id,'o veículo');await vehicle(vehicleId);
@@ -85,3 +110,4 @@ export async function handleApi(req:Request,env:Env,user:Identity):Promise<Respo
   return reject(404,'Não encontrado.');
  }catch(e){if(e instanceof HttpError)return reject(e.status,e.message);console.error('Garage request failed',e instanceof Error?e.name:'Unknown');return reject(500,'Não foi possível concluir. Tente novamente.')}
 }
+

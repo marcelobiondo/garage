@@ -1,4 +1,4 @@
-export type Vehicle={id:string;name:string;make:string;model:string;year:number|null;plate:string|null;created_at:string};
+export type Vehicle={id:string;name:string;make:string;model:string;year:number|null;plate:string|null;created_at:string;photo_revision:string|null};
 export type Reading={id:string;vehicle_id:string;date:string;km:number;created_at:string};
 export type Plan={id:string;vehicle_id:string;name:string;days:number|null;km:number|null;last_date:string|null;last_km:number|null};
 export type Service={id:string;vehicle_id:string;plan_id:string|null;name:string;date:string;km:number|null;cost_cents:number|null;workshop:string|null;notes:string|null};
@@ -33,3 +33,4 @@ export function due(plan:Plan,records:Service[],reading?:Reading, date=today()){
 }
 export const tripItems=['Nível do óleo do motor','Fluido de arrefecimento','Pressão e estado dos pneus','Estepe ou kit de reparo','Luzes e sinalização','Palhetas e água do limpador','Documentação do veículo','Combustível ou carga','Itens obrigatórios'];
 export const suggestions=['Troca de óleo e filtro','Conferir nível do óleo','Filtro de ar','Filtro de cabine','Fluido de freio','Pneus e calibragem','Revisão preventiva','Correia dentada','Bateria'];
+

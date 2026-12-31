@@ -23,7 +23,7 @@ test('estimativa exige leituras reais espaçadas',()=>{
  assert.equal(estimate([{...r,id:'a',date:'2026-11-01',km:1050},r],'2026-11-20')?.km,2950);
 });
 test('API: cadastro, isolamento, validação, plano, histórico e checklist',async()=>{
- const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of ['0001_initial.sql','0002_web_push.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'));
+ const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of ['0001_initial.sql','0002_web_push.sql','0003_vehicle_photos.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'));
  const env={DB:adapter(sql)};
  const request=(path:string,method='GET',data?:unknown,email='a@example.test')=>handleApi(new Request('https://garage.example/api/'+path,{method,headers:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,{email,displayName:'Teste'});
  const created=await request('vehicles','POST',{name:'Carro',make:'Marca',model:'Modelo',km:10000});assert.equal(created.status,201);const {id}=await created.json() as {id:string};
@@ -40,5 +40,34 @@ test('API: cadastro, isolamento, validação, plano, histórico e checklist',asy
  data=await (await request('bootstrap')).json() as Data;assert.ok(data.checklists[0].finished_at);
  assert.equal((await request('plans/'+planId,'DELETE',undefined,'b@example.test')).status,404);
  assert.equal((await request('plans/'+planId,'DELETE')).status,200);data=await (await request('bootstrap')).json() as Data;assert.equal(data.services[0].plan_id,null);
+ sql.close();
+});
+
+
+test('fotos: cadastro, alteração, remoção, imagem privada e limite de tamanho',async()=>{
+ const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ for(const f of ['0001_initial.sql','0002_web_push.sql','0003_vehicle_photos.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'));
+ const db=adapter(sql);
+ const request=(path:string,method='GET',data?:unknown,email='a@example.test')=>handleApi(new Request('https://garage.example/api/'+path,{method,headers:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),{DB:db},{email,displayName:'Teste'});
+ // Small JPEG signature fixture for the bounded storage/transport contract.
+ const bytes=Uint8Array.from([255,216,255,224,0,2,255,217]);const original='data:image/jpeg;base64,'+Buffer.from(bytes).toString('base64');
+ const details={name:'Carro',make:'Marca',model:'Modelo'};
+ const created=await request('vehicles','POST',{...details,km:10000,photo:original});assert.equal(created.status,201);
+ const {id}=await created.json() as {id:string};
+ let data=await (await request('bootstrap')).json() as Data;
+ const rev=data.vehicles[0].photo_revision;assert.ok(rev);assert.equal('jpeg_base64' in data.vehicles[0],false);
+ const img=await request('vehicles/'+id+'/photo');assert.equal(img.status,200);assert.equal(img.headers.get('content-type'),'image/jpeg');assert.equal(img.headers.get('cache-control'),'private, no-store');assert.deepEqual(new Uint8Array(await img.arrayBuffer()),bytes);
+ assert.equal((await request('vehicles/'+id+'/photo','GET',undefined,'b@example.test')).status,404);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:null},'b@example.test')).status,404);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:'data:image/svg+xml;base64,PHN2Zz4='})).status,400);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:'data:image/jpeg;base64,AAAA'})).status,400);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:'data:image/jpeg;base64,'+'A'.repeat(500000)})).status,413);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details})).status,200);
+ data=await (await request('bootstrap')).json() as Data;assert.equal(data.vehicles[0].photo_revision,rev);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:original})).status,200);
+ data=await (await request('bootstrap')).json() as Data;assert.notEqual(data.vehicles[0].photo_revision,rev);
+ assert.equal((await request('vehicles/'+id,'PATCH',{...details,photo:null})).status,200);
+ assert.equal((await request('vehicles/'+id+'/photo')).status,404);
+ data=await (await request('bootstrap')).json() as Data;assert.equal(data.vehicles[0].photo_revision,null);assert.equal(data.readings[0].km,10000);
  sql.close();
 });
