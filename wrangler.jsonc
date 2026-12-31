@@ -1,0 +1,11 @@
+{
+ "$schema":"node_modules/wrangler/config-schema.json",
+ "name":"garage","main":"worker/index.ts","compatibility_date":"2026-12-22",
+ "compatibility_flags":["nodejs_compat"],
+ "assets":{"directory":"./dist","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":["/api/*"]},
+ "workers_dev":false,"preview_urls":false,
+ "d1_databases":[{"binding":"DB","database_name":"garage-db","database_id":"34db6b22-ff2e-4d3e-a68f-ba66bcbe565a","migrations_dir":"migrations"}],
+ "observability":{"enabled":true},
+ "triggers":{"crons":["0 12 * * *"]},
+ "routes":[{"pattern":"garage.marcelobiondo.com.br","custom_domain":true}]
+}
