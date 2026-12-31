@@ -8,6 +8,7 @@ import {vehiclePhotoUrl} from './vehicle-photo';
 import {today,fmtKm,formatDate,money,due,currentReading,estimate,suggestions,type Data,type Vehicle,type Plan,type Service,type Checklist,type CheckItem} from './model';
 import {PushPreferences} from './design-system/PushPreferences';
 import {useLaunchMotion} from './design-system/useLaunchMotion';
+import {useStandaloneViewport} from './design-system/useStandaloneViewport';
 import './styles.scss';
 
 type Tab='home'|'garage'|'plans'|'history'|'checklists';
@@ -25,6 +26,7 @@ function App(){
  const [tab,setTab]=useState<Tab>('home'),[selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('vehicle')||localStorage.getItem('garage-vehicle')||''),[form,setForm]=useState<Form|null>(null),[checkId,setCheckId]=useState(''),[theme,setTheme]=useState(localStorage.getItem('garage-theme')==='g10'?'g10':'g100');
  const refresh=async()=>{const result=await api<Data>('bootstrap');setData(result);setSelected(prev=>result.vehicles.some(v=>v.id===prev)?prev:result.vehicles[0]?.id||'');return result};
  useEffect(()=>{refresh().catch(e=>setError(e.message)).finally(()=>setLoading(false));const handler=()=>{if(document.visibilityState==='visible')void refresh().catch(()=>{})};document.addEventListener('visibilitychange',handler);return()=>document.removeEventListener('visibilitychange',handler)},[]);
+ useStandaloneViewport();
  useLaunchMotion(loading,!loading);
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('garage-theme',theme);document.querySelector('meta[name=theme-color]')?.setAttribute('content',theme==='g10'?'#f4f4f4':'#161616')},[theme]);
  useEffect(()=>{if(selected)localStorage.setItem('garage-vehicle',selected)},[selected]);
